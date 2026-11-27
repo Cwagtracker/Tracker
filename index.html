@@ -1179,8 +1179,9 @@
                 })
                 .then(fileContent => {
                     const workbook = XLSX.read(new Uint8Array(fileContent), {
-                        cellStyles: true,
-                        cellFormulas: true,
+                        sheets: [0],
+                        cellText: false,
+                        cellFormula: false,
                         cellDates: true
                     });
 
@@ -1260,8 +1261,9 @@
                 })
                 .then(fileContent => {
                     const workbook = XLSX.read(new Uint8Array(fileContent), {
-                        cellStyles: true,
-                        cellFormulas: true,
+                        sheets: [0],
+                        cellText: false,
+                        cellFormula: false,
                         cellDates: true
                     });
 
@@ -2158,6 +2160,7 @@
             const panel = document.getElementById('titlesEarnedPanel');
             if (!panel) return;
 
+            const showHandlerIds = new Set(currentOwnerId.split(',').map(id => id.trim()).filter(Boolean)).size > 1;
             const visibleDogs = dogsData.filter(dog => ownerViewDogVisibility[dog.dogIdx] !== false);
 
             if (visibleDogs.length === 0) {
@@ -2189,7 +2192,7 @@
 
                 gridHtml += `
                     <div class="titles-earned-dog-card">
-                        <div class="titles-earned-dog-name">${escapeHtml(dog.callName)}${dog.handlerId ? ` <small style="color:#4a3f8a;font-size:0.78em;font-weight:700;">(${escapeHtml(dog.handlerId)})</small>` : ''}</div>
+                        <div class="titles-earned-dog-name">${escapeHtml(dog.callName)}${showHandlerIds && dog.handlerId ? ` <small style="color:#4a3f8a;font-size:0.78em;font-weight:700;">(${escapeHtml(dog.handlerId)})</small>` : ''}</div>
                         <div class="titles-earned-count">${escapeHtml(subtitleText)}</div>
                         ${listHtml}
                     </div>
@@ -2287,6 +2290,8 @@
                 return handlerA.localeCompare(handlerB) || a.localeCompare(b, undefined, {numeric:true});
             });
             const dogCount = dogRegistrations.length;
+            // Show the four-digit handler ID only when this Owner View includes multiple handlers.
+            const showHandlerIds = ownerIds.length > 1;
 
             let html = `
                 <div style="background: linear-gradient(45deg, #667eea, #764ba2); color: white; padding: 15px; border-radius: 8px; margin-bottom: 15px; text-align: center;">
@@ -2405,7 +2410,7 @@
                                        style="color: #4a3f8a; text-decoration: none; font-weight: bold; cursor: pointer; font-size: 15px;"
                                        onmouseover="this.style.textDecoration='underline'"
                                        onmouseout="this.style.textDecoration='none'">
-                                        ${escapeHtml(dog.callName)}
+                                        ${escapeHtml(dog.callName)}${showHandlerIds && dog.handlerId ? ` (${escapeHtml(dog.handlerId)})` : ''}
                                     </a>
                                     ${handlerInfo}
                                     ${noEntriesNote}
@@ -2525,7 +2530,7 @@
                 const dogSpans = dogsForLevel
                     .map(d => {
                         const numColor = d.hasTitle ? '#7b2fbe' : '#1a7a3f';
-                        return `<span class="dog-col-${d.dogIdx}">${escapeHtml(d.callName)}${d.handlerId ? ` <small style="color:#4a3f8a;font-size:0.78em;font-weight:700;">(${escapeHtml(d.handlerId)})</small>` : ''}\u00a0<span style="color:${numColor};font-weight:700;">(${d.qsNeeded})</span></span>`;
+                        return `<span class="dog-col-${d.dogIdx}">${escapeHtml(d.callName)}${showHandlerIds && d.handlerId ? ` <small style="color:#4a3f8a;font-size:0.78em;font-weight:700;">(${escapeHtml(d.handlerId)})</small>` : ''}\u00a0<span style="color:${numColor};font-weight:700;">(${d.qsNeeded})</span></span>`;
                     })
                     .join('\u2002');
 
@@ -2786,7 +2791,9 @@ async function showRegistrationCard() {
         }
 
         function processExcelData(data) {
-            const workbook = XLSX.read(data, {type: 'array', cellDates: true});
+            const sheetNames = XLSX.read(data, {type: 'array', bookSheets: true}).SheetNames;
+            const sheetName = sheetNames.includes('Data') ? 'Data' : sheetNames[0];
+            const workbook = XLSX.read(data, {type: 'array', sheets: [sheetName], cellDates: true, cellText: false, cellFormula: false});
 
             const dataSheet = workbook.Sheets['Data'] || workbook.Sheets[workbook.SheetNames[0]];
             const jsonData = XLSX.utils.sheet_to_json(dataSheet, {header: 1, dateNF: 'yyyy-mm-dd'});
@@ -2825,18 +2832,13 @@ async function showRegistrationCard() {
                 return;
             }
 
-            const validDates = trialingData
-                .map(record => record.date)
-                .filter(date => date instanceof Date && !isNaN(date))
-                .sort((a, b) => b - a);
-
-            if (validDates.length > 0) {
-                const mostRecentDate = validDates[0];
-                document.getElementById('lastUpdated').textContent =
-                    `Last updated: ${mostRecentDate.toLocaleDateString()}`;
-            } else {
-                document.getElementById('lastUpdated').textContent = 'Last updated: Unknown';
+            let mostRecentDate = null;
+            for (const record of trialingData) {
+                const date = record.date;
+                if (date instanceof Date && !isNaN(date) && (!mostRecentDate || date > mostRecentDate)) mostRecentDate = date;
             }
+            document.getElementById('lastUpdated').textContent = mostRecentDate
+                ? 'Last updated: ' + mostRecentDate.toLocaleDateString() : 'Last updated: Unknown';
         }
 
         document.addEventListener('DOMContentLoaded', async function() {
