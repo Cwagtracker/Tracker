@@ -1386,6 +1386,7 @@
                 if (levelRecords.length === 0) throw new Error('No records found for this level');
 
                 const titleInfo = calculateTitleQs(levelRecords);
+                if (level.startsWith('Games ') && !titleInfo.titleDate) throw new Error('Games titles require 4 Qs, 2 judges and 2 qualifying games.');
                 const dateEarned = titleInfo.titleDate ? titleInfo.titleDate.toLocaleDateString() : new Date().toLocaleDateString();
                 const certificateName = getCertificateName(level);
 
@@ -1548,6 +1549,7 @@
                 if (levelRecords.length === 0) throw new Error('No records found for this level');
 
                 const titleInfo = calculateTitleQs(levelRecords);
+                if (level.startsWith('Games ') && !titleInfo.titleDate) throw new Error('Games titles require 4 Qs, 2 judges and 2 qualifying games.');
                 const titleQs = titleInfo.titleQs;
 
                 const aceEarnedDates = findAceEarnedDates(levelRecords, titleQs);
@@ -1914,6 +1916,26 @@
         }
 
         function calculateTitleQs(records) {
+            // Games must meet all requirements on the actual title-earning entry.
+            // Keep the existing calculation below unchanged for other levels.
+            if (records.some(record => String(record.level || '').startsWith('Games '))) {
+                const qualifying = records.filter(record => record.Qs > 0 && record.date instanceof Date && !isNaN(record.date))
+                    .slice().sort((a, b) => a.date - b.date);
+                let cumulativeQs = 0;
+                const judges = new Set(), games = new Set();
+                for (const record of qualifying) {
+                    const before = cumulativeQs;
+                    cumulativeQs += record.Qs;
+                    if (record.judge) judges.add(record.judge);
+                    getUniqueGames([record]).forEach(game => games.add(game));
+                    if (cumulativeQs >= 4 && judges.size >= 2 && games.size >= 2) {
+                        // At least one Q of the entry supplying the final judge/game belongs to the title.
+                        const needed = Math.max(1, 4 - before);
+                        return {titleQs: before + Math.min(record.Qs, needed), titleDate: record.date};
+                    }
+                }
+                return {titleQs: cumulativeQs, titleDate: null};
+            }
             const sortedRecords = records
                 .filter(r => r.Qs > 0 && r.date instanceof Date && !isNaN(r.date))
                 .sort((a, b) => a.date - b.date);
@@ -1970,7 +1992,7 @@
                 if (level.startsWith('Games ')) {
                     const summary = levelSummary[level];
                     const uniqueGames = getUniqueGames(summary.records);
-                    const hasEnoughGames = uniqueGames.size >= 2;
+                    const hasEnoughGames = uniqueGames.size >= 2 && Boolean(calculateTitleQs(summary.records).titleDate);
                     const hasBasicRequirements = summary.totalQs >= 4 && summary.judges.size >= 2;
                     validatedLevels[level] = hasEnoughGames && hasBasicRequirements;
                 }
@@ -2004,8 +2026,8 @@
             const gamesList = ['BJ', 'C', 'P', 'T', 'GB'];
 
             records.forEach(record => {
-                if (record.results) {
-                    const results = record.results.toString().toUpperCase();
+                if (record.Qs > 0 && record.results) {
+                    const results = record.results.toString().toUpperCase().split(/[^A-Z]+/).filter(Boolean);
                     gamesList.forEach(game => {
                         if (results.includes(game)) {
                             games.add(game);
@@ -2130,7 +2152,7 @@
 
                 const totalQs = summary.totalQs;
                 const judgeCount = summary.judges.size;
-                const hasTitle = totalQs >= 4 && judgeCount >= 2;
+                const hasTitle = totalQs >= 4 && judgeCount >= 2 && (!level.startsWith('Games ') || Boolean(calculateTitleQs(summary.records).titleDate));
                 if (!hasTitle) return;
 
                 const titleInfo = calculateTitleQs(summary.records);
@@ -2437,7 +2459,7 @@
                     if (levelData) {
                         const totalQs = levelData.totalQs;
                         const judgeCount = levelData.judges.size;
-                        const hasTitle = totalQs >= 4 && judgeCount >= 2;
+                        const hasTitle = totalQs >= 4 && judgeCount >= 2 && (!level.startsWith('Games ') || Boolean(calculateTitleQs(levelData.records).titleDate));
 
                         if (hasTitle) {
                             const titleInfo = calculateTitleQs(levelData.records);
@@ -2477,6 +2499,10 @@
                                 needMoreText = `${judgesNeeded}J → Title`;
                             }
 
+                            if (level.startsWith('Games ') && getUniqueGames(levelData.records).size < 2) {
+                                const gameNeed = (2 - getUniqueGames(levelData.records).size) + ' different game(s)';
+                                needMoreText = (QsNeeded || judgesNeeded ? needMoreText.replace(' → Title', '') + ' + ' : '') + gameNeed + ' → Title';
+                            }
                             cellContent = `<span style="color: #5c3d00; white-space: nowrap;">${needMoreText}</span>`;
                             cellStyle += ' background: #fff3cd;';
                         }
@@ -2506,7 +2532,7 @@
 
                         const totalQs = levelData.totalQs;
                         const judgeCount = levelData.judges.size;
-                        const hasTitle = totalQs >= 4 && judgeCount >= 2;
+                        const hasTitle = totalQs >= 4 && judgeCount >= 2 && (!level.startsWith('Games ') || Boolean(calculateTitleQs(levelData.records).titleDate));
 
                         let qsNeeded;
                         if (hasTitle) {
